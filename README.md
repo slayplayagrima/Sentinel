@@ -84,6 +84,8 @@ PostgreSQL uses the `POSTGRES_*` values only when its volume is first created. C
 
 `docker compose down --volumes` also deletes all local data.
 
+[packages/database/README.md](packages/database/README.md) describes the tables, workspace isolation and what happens when something is deleted.
+
 ## Shutdown and timeouts
 
 On `SIGTERM` or `SIGINT`, the gateway and the worker stop accepting requests, finish the current ones, and then close Redis and PostgreSQL. After 8 seconds the process exits anyway, with exit code 1.
