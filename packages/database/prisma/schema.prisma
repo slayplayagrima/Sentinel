@@ -10,6 +10,30 @@ datasource db {
   provider = "postgresql"
 }
 
+// Workspace isolation: a table that points to another workspace-owned row uses a
+// foreign key on (workspace_id, id). PostgreSQL then rejects a reference to a row
+// of another workspace. This is why some models have @@unique([workspaceId, id]).
+//
+// Deletion: settings are deleted together with their workspace. Traces, usage
+// records and approval requests are history, so they block the deletion instead.
+//
+// The migration also adds CHECK constraints, which this file cannot express.
+
+/// A person. Sign-in data will live in its own tables.
+model User {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// Trimmed and in lower case, which a CHECK constraint enforces.
+  email       String   @unique
+  displayName String?  @map("display_name")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships      Membership[]
+  decidedApprovals ApprovalRequest[]
+
+  @@map("users")
+}
+
 /// The top-level container that later data, such as agents and policies, belongs to.
 model Workspace {
   /// UUIDv7 starts with a timestamp, so new rows go at the end of the index.
@@ -19,5 +43,275 @@ model Workspace {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  memberships      Membership[]
+  apiKeys          ApiKey[]
+  providerConfigs  ProviderConfig[]
+  policies         Policy[]
+  budgets          Budget[]
+  traces           Trace[]
+  usageRecords     UsageRecord[]
+  approvalRequests ApprovalRequest[]
+
   @@map("workspaces")
+}
+
+enum MembershipRole {
+  OWNER
+  ADMIN
+  MEMBER
+
+  @@map("membership_role")
+}
+
+model Membership {
+  workspaceId String         @map("workspace_id") @db.Uuid
+  userId      String         @map("user_id") @db.Uuid
+  role        MembershipRole @default(MEMBER)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  /// One membership per user and workspace.
+  @@id([workspaceId, userId])
+  /// The workspaces of one user.
+  @@index([userId])
+  @@map("memberships")
+}
+
+/// Revoke a key by setting revokedAt. A key that has traces cannot be deleted.
+model ApiKey {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  name        String
+  /// The first characters of the key, so that people can recognise it.
+  keyPrefix   String    @map("key_prefix")
+  /// SHA-256 or HMAC-SHA-256 of the complete key, as 32 bytes. Never the key itself.
+  keyHash     Bytes     @unique @map("key_hash")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz(3)
+  expiresAt   DateTime? @map("expires_at") @db.Timestamptz(3)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  traces    Trace[]
+
+  /// Target of the key reference in traces. Also lists the keys of a workspace by age.
+  @@unique([workspaceId, id])
+  @@map("api_keys")
+}
+
+/// The credential is encrypted by the application before it is stored.
+model ProviderConfig {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  workspaceId          String   @map("workspace_id") @db.Uuid
+  /// For example "openai". Text, because new providers should not need a migration.
+  provider             String
+  name                 String
+  encryptedCredential  Bytes    @map("encrypted_credential")
+  /// Must be new for every encryption.
+  credentialNonce      Bytes    @map("credential_nonce")
+  credentialAuthTag    Bytes    @map("credential_auth_tag")
+  /// Which encryption key was used, so that keys can be replaced step by step.
+  encryptionKeyVersion Int      @map("encryption_key_version")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  /// Several credentials per provider are fine if their names differ.
+  @@unique([workspaceId, provider, name])
+  @@map("provider_configs")
+}
+
+model Policy {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  name        String
+  description String?
+  /// For example "model_allowlist". Text, because the list of types will grow.
+  type        String
+  enabled     Boolean  @default(true)
+  /// Lower numbers come first.
+  priority    Int      @default(0)
+  /// A JSON object. Its fields depend on the type, so the application validates them.
+  config      Json
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([workspaceId, name])
+  /// The enabled policies of a workspace in order.
+  @@index([workspaceId, enabled, priority])
+  @@map("policies")
+}
+
+enum ExecutionStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+
+  @@map("execution_status")
+}
+
+/// One request through the gateway. For debugging, not for billing: see UsageRecord.
+/// Do not store prompts, responses or credentials in the metadata or error fields.
+model Trace {
+  id           String          @id @default(uuid(7)) @db.Uuid
+  workspaceId  String          @map("workspace_id") @db.Uuid
+  apiKeyId     String?         @map("api_key_id") @db.Uuid
+  /// Created by the gateway, so it is unique within a workspace.
+  requestId    String          @map("request_id")
+  /// Both are empty when a request fails before a model is chosen.
+  provider     String?
+  model        String?
+  status       ExecutionStatus @default(RUNNING)
+  startedAt    DateTime        @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt      DateTime?       @map("ended_at") @db.Timestamptz(3)
+  latencyMs    Int?            @map("latency_ms")
+  inputTokens  Int?            @map("input_tokens")
+  outputTokens Int?            @map("output_tokens")
+  errorCode    String?         @map("error_code")
+  errorMessage String?         @map("error_message")
+  metadata     Json?
+
+  workspace        Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  apiKey           ApiKey?           @relation(fields: [workspaceId, apiKeyId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
+  spans            Span[]
+  usageRecords     UsageRecord[]
+  approvalRequests ApprovalRequest[]
+
+  /// Target of the references in spans, usage records and approval requests.
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, requestId])
+  /// The latest traces, all of them, by status or by API key.
+  @@index([workspaceId, startedAt])
+  @@index([workspaceId, status, startedAt])
+  @@index([workspaceId, apiKeyId, startedAt])
+  @@map("traces")
+}
+
+/// One step inside a trace, such as a model call or a tool call.
+model Span {
+  id           String          @id @default(uuid(7)) @db.Uuid
+  /// Always the workspace of the trace, which the foreign key guarantees.
+  workspaceId  String          @map("workspace_id") @db.Uuid
+  traceId      String          @map("trace_id") @db.Uuid
+  parentSpanId String?         @map("parent_span_id") @db.Uuid
+  name         String
+  /// For example "llm" or "tool". Text, because the list of types will grow.
+  type         String
+  status       ExecutionStatus @default(RUNNING)
+  startedAt    DateTime        @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt      DateTime?       @map("ended_at") @db.Timestamptz(3)
+  durationMs   Int?            @map("duration_ms")
+  errorMessage String?         @map("error_message")
+  metadata     Json?
+
+  trace      Trace  @relation(fields: [workspaceId, traceId], references: [workspaceId, id], onDelete: Cascade, onUpdate: Restrict)
+  /// The parent must be in the same trace. NoAction and not Restrict: it is checked
+  /// after the whole statement, so deleting a trace can remove parents and children.
+  parentSpan Span?  @relation("SpanTree", fields: [traceId, parentSpanId], references: [traceId, id], onDelete: NoAction, onUpdate: NoAction)
+  childSpans Span[] @relation("SpanTree")
+
+  /// Target of the parent reference.
+  @@unique([traceId, id])
+  /// All spans of a trace in order.
+  @@index([traceId, startedAt])
+  @@map("spans")
+}
+
+enum BudgetPeriod {
+  DAILY
+  WEEKLY
+  MONTHLY
+
+  @@map("budget_period")
+}
+
+model Budget {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  workspaceId String       @map("workspace_id") @db.Uuid
+  amount      Decimal      @db.Decimal(18, 4)
+  /// ISO 4217 code, for example "USD".
+  currency    String       @db.Char(3)
+  /// The budget starts again with each new calendar period in UTC.
+  period      BudgetPeriod
+  enabled     Boolean      @default(true)
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  /// Two monthly USD budgets for one workspace would contradict each other.
+  @@unique([workspaceId, currency, period])
+  @@map("budgets")
+}
+
+/// One billed model call. Repeats the provider and model, so that it stays complete
+/// without its trace. Add records, but do not change or delete them.
+model UsageRecord {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  workspaceId    String   @map("workspace_id") @db.Uuid
+  traceId        String?  @map("trace_id") @db.Uuid
+  /// Identifies the billed call. A retry must send the same value, so that the
+  /// call is not counted twice.
+  idempotencyKey String   @map("idempotency_key")
+  provider       String
+  model          String
+  inputTokens    Int      @map("input_tokens")
+  outputTokens   Int      @map("output_tokens")
+  /// Ten decimal places, because one token can cost less than a millionth of a dollar.
+  cost           Decimal  @db.Decimal(20, 10)
+  /// ISO 4217 code, for example "USD".
+  currency       String   @db.Char(3)
+  occurredAt     DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trace     Trace?    @relation(fields: [workspaceId, traceId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([workspaceId, idempotencyKey])
+  /// The spending of a workspace in a period.
+  @@index([workspaceId, occurredAt])
+  @@index([workspaceId, traceId])
+  @@map("usage_records")
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+
+  @@map("approval_status")
+}
+
+/// Asks a person to allow an action before an agent runs it.
+model ApprovalRequest {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  workspaceId String         @map("workspace_id") @db.Uuid
+  traceId     String?        @map("trace_id") @db.Uuid
+  /// What the agent wants to do, for example "send_email".
+  action      String
+  toolName    String?        @map("tool_name")
+  /// A JSON object with what the person needs to decide. Leave out credentials.
+  payload     Json
+  status      ApprovalStatus @default(PENDING)
+  /// Empty when no person decided, for example after it expired.
+  decidedById String?        @map("decided_by_id") @db.Uuid
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  decidedAt   DateTime?      @map("decided_at") @db.Timestamptz(3)
+  expiresAt   DateTime?      @map("expires_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trace     Trace?    @relation(fields: [workspaceId, traceId], references: [workspaceId, id], onDelete: Restrict, onUpdate: Restrict)
+  /// Not tied to a membership, because the record outlives the membership.
+  decidedBy User?     @relation(fields: [decidedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  /// The open requests of a workspace by age.
+  @@index([workspaceId, status, createdAt])
+  @@index([workspaceId, traceId])
+  @@map("approval_requests")
 }
