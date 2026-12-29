@@ -2,14 +2,16 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import { test } from "node:test";
 
-// A small proxy in front of the real Redis. It can go down or freeze without
-// touching the Redis container.
+// A small proxy in front of the real Redis. It can go down, freeze or hold back
+// replies without touching the Redis container.
 const redisUrl = new URL(process.env.REDIS_URL ?? "redis://127.0.0.1:6379");
 const target = { host: redisUrl.hostname, port: Number(redisUrl.port || 6379) };
 const sockets = new Set<net.Socket>();
+let fromRedis: net.Socket | undefined;
 
 const proxy = net.createServer((client) => {
   const server = net.connect(target);
+  fromRedis = server;
   for (const socket of [client, server]) {
     sockets.add(socket);
     socket.on("error", () => {});
@@ -68,6 +70,28 @@ await test("a command fails after 5 seconds while Redis is down, then works agai
   await rejectsAfter(() => redis.ping(), /timed out after 5000ms waiting to be sent/, 5000);
   await start(port);
   assert.equal(await redis.ping(), "PONG");
+});
+
+await test("a late reply is dropped and the next commands get their own replies", async () => {
+  const key = `sentinel:test:late-reply:${process.pid}`;
+  const connectionId = await redis.clientId();
+
+  // The command reaches Redis and runs. Only the reply is held back.
+  fromRedis?.pause();
+  await rejectsAfter(
+    () => redis.incrBy(key, 42),
+    /timed out after 5000ms waiting for a reply/,
+    5000,
+  );
+
+  // Sent before the late reply arrives, so both replies come back together.
+  const next = Promise.all([redis.echo("next"), redis.get(key)]);
+  fromRedis?.resume();
+
+  // "42" also shows that the write happened although the caller saw a timeout.
+  assert.deepEqual(await next, ["next", "42"]);
+  assert.equal(await redis.clientId(), connectionId);
+  await redis.del(key);
 });
 
 await test("a command fails after 5 seconds while Redis is frozen", async () => {
