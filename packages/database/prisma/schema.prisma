@@ -1,0 +1,23 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// The top-level container that later data, such as agents and policies, belongs to.
+model Workspace {
+  /// UUIDv7 starts with a timestamp, so new rows go at the end of the index.
+  id        String   @id @default(uuid(7)) @db.Uuid
+  /// Not unique: two customers may both have a workspace called "Production".
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("workspaces")
+}

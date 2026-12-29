@@ -5,11 +5,16 @@
   "description": "Background worker",
   "type": "module",
   "scripts": {
-    "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
+    "dev": "tsx watch --env-file-if-exists=../../.env --env-file-if-exists=.env src/index.ts",
     "build": "tsc --project tsconfig.build.json",
-    "start": "node --enable-source-maps --env-file-if-exists=.env dist/index.js",
+    "start": "node --enable-source-maps --env-file-if-exists=../../.env --env-file-if-exists=.env dist/index.js",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "node --import tsx --env-file-if-exists=../../.env --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@sentinel/database": "workspace:*",
+    "@sentinel/shared": "workspace:*"
   },
   "devDependencies": {
     "@sentinel/config": "workspace:*",

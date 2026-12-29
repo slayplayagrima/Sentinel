@@ -1,0 +1,4 @@
+{
+  "extends": "@sentinel/config/typescript/node.json",
+  "include": ["src", "scripts", "test"]
+}

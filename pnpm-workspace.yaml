@@ -13,7 +13,11 @@ catalog:
   # typescript-eslint and eslint-config-next do not support TypeScript 7 yet.
   typescript: ~6.0.3
 
-# pnpm blocks dependency install scripts unless they are listed here. esbuild
-# (used by tsx) works without its script, so it stays blocked.
+# pnpm blocks dependency install scripts unless they are allowed here.
 allowBuilds:
+  # Downloads the engine that "prisma migrate" uses.
+  "@prisma/engines": true
+  # Only checks the Node.js version, so it stays blocked.
+  prisma: false
+  # Used by tsx, which works without this script.
   esbuild: false

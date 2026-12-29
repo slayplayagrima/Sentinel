@@ -8,20 +8,30 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "dev": "pnpm --recursive --parallel --filter \"./apps/*\" run dev",
+    "dev": "pnpm build:packages && pnpm --recursive --parallel --filter \"./apps/*\" run dev",
     "dev:web": "pnpm --filter @sentinel/web run dev",
-    "dev:gateway": "pnpm --filter @sentinel/gateway run dev",
-    "dev:worker": "pnpm --filter @sentinel/worker run dev",
+    "dev:gateway": "pnpm build:packages && pnpm --filter @sentinel/gateway run dev",
+    "dev:worker": "pnpm build:packages && pnpm --filter @sentinel/worker run dev",
+    "build:packages": "pnpm --recursive --filter \"./packages/*\" run build",
     "build": "pnpm --recursive run build",
     "start": "pnpm --recursive --parallel --filter \"./apps/*\" run start",
     "start:web": "pnpm --filter @sentinel/web run start",
     "start:gateway": "pnpm --filter @sentinel/gateway run start",
     "start:worker": "pnpm --filter @sentinel/worker run start",
-    "typecheck": "pnpm --recursive run typecheck",
-    "lint": "pnpm --recursive run lint",
+    "typecheck": "pnpm build:packages && pnpm --recursive run typecheck",
+    "lint": "pnpm build:packages && pnpm --recursive run lint",
+    "test": "pnpm build:packages && pnpm --recursive run test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm build"
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm build",
+    "infra:up": "docker compose up --detach --wait",
+    "infra:down": "docker compose down",
+    "infra:logs": "docker compose logs --follow",
+    "db:generate": "pnpm --filter @sentinel/database run db:generate",
+    "db:migrate": "pnpm --filter @sentinel/database run db:migrate",
+    "db:deploy": "pnpm --filter @sentinel/database run db:deploy",
+    "db:check": "pnpm --filter @sentinel/database run db:check",
+    "redis:check": "pnpm --filter @sentinel/shared run redis:check"
   },
   "devDependencies": {
     "prettier": "catalog:"

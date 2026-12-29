@@ -10,7 +10,7 @@ import tseslint from "typescript-eslint";
  * awaited. Prettier comes last so that it can turn off formatting rules.
  */
 export default defineConfig(
-  globalIgnores(["dist/**"]),
+  globalIgnores(["dist/**", "src/generated/**"]),
   {
     files: ["**/*.ts"],
     extends: [eslint.configs.recommended, tseslint.configs.recommendedTypeChecked],

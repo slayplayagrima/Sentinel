@@ -8,6 +8,9 @@ out/
 *.tsbuildinfo
 next-env.d.ts
 
+# Prisma Client, rebuilt by "pnpm db:generate"
+packages/database/src/generated/
+
 # Environment files: commit the examples, never the real values
 .env
 .env.*

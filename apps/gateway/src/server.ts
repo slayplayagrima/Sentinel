@@ -1,25 +1,25 @@
+import { prisma } from "@sentinel/database";
+import { closeRedis } from "@sentinel/shared/redis";
+import { handleShutdown } from "@sentinel/shared/shutdown";
 import { buildApp } from "./app.js";
 import { env } from "./env.js";
 
 const app = buildApp(env.logLevel);
 
-// close() stops new connections and lets requests in progress finish.
-async function shutdown(signal: NodeJS.Signals): Promise<void> {
-  app.log.info({ signal }, "Shutting down");
-  try {
-    await app.close();
-  } catch (error) {
-    app.log.error(error, "Shutdown failed");
-    process.exitCode = 1;
-  }
-}
-
-process.once("SIGINT", (signal) => void shutdown(signal));
-process.once("SIGTERM", (signal) => void shutdown(signal));
+const shutdown = handleShutdown(
+  [
+    // First, because requests in progress may still need the connections below.
+    // close() refuses new requests and waits for the current ones.
+    { name: "HTTP server", close: () => app.close() },
+    { name: "Redis", close: closeRedis },
+    { name: "PostgreSQL", close: () => prisma.$disconnect() },
+  ],
+  app.log,
+);
 
 try {
   await app.listen({ host: env.host, port: env.port });
 } catch (error) {
   app.log.error(error, "Startup failed");
-  process.exitCode = 1;
+  await shutdown("startup failed", 1);
 }

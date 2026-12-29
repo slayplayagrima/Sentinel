@@ -1,22 +1,30 @@
+import { prisma } from "@sentinel/database";
+import { closeRedis } from "@sentinel/shared/redis";
+import { handleShutdown } from "@sentinel/shared/shutdown";
 import { env } from "./env.js";
-import { createHealthServer } from "./health.js";
+import { closeHealthServer, createHealthServer } from "./health.js";
 
-// BullMQ job processors will start here in a later step.
 const health = createHealthServer();
+
+const shutdown = handleShutdown(
+  [
+    // BullMQ workers will close here first, so that no new job starts and
+    // current jobs can still use the connections below.
+    { name: "health server", close: () => closeHealthServer(health) },
+    { name: "Redis", close: closeRedis },
+    { name: "PostgreSQL", close: () => prisma.$disconnect() },
+  ],
+  {
+    info: (message) => console.log(message),
+    error: (error, message) => console.error(message, error),
+  },
+);
 
 health.on("error", (error) => {
   console.error("Worker health server failed", error);
-  process.exitCode = 1;
+  void shutdown("health server failed", 1);
 });
 
 health.listen(env.port, env.host, () => {
   console.log(`Worker started, health check at http://${env.host}:${env.port}/health`);
 });
-
-function shutdown(signal: NodeJS.Signals): void {
-  console.log(`Worker received ${signal}, shutting down`);
-  health.close();
-}
-
-process.once("SIGINT", shutdown);
-process.once("SIGTERM", shutdown);

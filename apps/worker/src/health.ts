@@ -11,3 +11,13 @@ export function createHealthServer(): Server {
     );
   });
 }
+
+/** Refuses new requests and waits for the current ones. */
+export async function closeHealthServer(server: Server): Promise<void> {
+  // close() reports an error when the server never started, which is fine here.
+  if (!server.listening) return;
+
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  });
+}

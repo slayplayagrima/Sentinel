@@ -2,6 +2,33 @@
   "name": "@sentinel/shared",
   "version": "0.1.0",
   "private": true,
-  "description": "Types and contracts used by more than one application, added in a later step",
-  "type": "module"
+  "description": "Code used by more than one application",
+  "type": "module",
+  "exports": {
+    "./redis": {
+      "types": "./dist/redis.d.ts",
+      "default": "./dist/redis.js"
+    },
+    "./shutdown": {
+      "types": "./dist/shutdown.d.ts",
+      "default": "./dist/shutdown.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "node --import tsx --env-file-if-exists=../../.env --test \"test/*.test.ts\"",
+    "redis:check": "tsx --env-file-if-exists=../../.env scripts/check-redis.ts"
+  },
+  "dependencies": {
+    "redis": "^6.4.0"
+  },
+  "devDependencies": {
+    "@sentinel/config": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
+  }
 }
