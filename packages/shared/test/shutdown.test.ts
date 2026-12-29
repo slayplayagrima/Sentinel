@@ -40,9 +40,22 @@ await test("a failing step is reported and the next step still runs", async () =
   assert.match(output, /Closed second/);
 });
 
-await test("a stuck step is cut off after 8 seconds", async () => {
-  const { exitCode, output, elapsed } = await run("stuck", ["SIGTERM"]);
-  assert.equal(exitCode, 1);
-  assert.match(output, /first did not close/);
-  assert.ok(elapsed > 7900 && elapsed < 9000, `took ${Math.round(elapsed)} ms`);
+for (const [scenario, situation] of [
+  ["stuck", "other work is still open"],
+  ["stuck-alone", "nothing else keeps the process alive"],
+] as const) {
+  await test(`a step that never finishes is cut off after 8 seconds while ${situation}`, async () => {
+    const { exitCode, output, elapsed } = await run(scenario, ["SIGTERM"]);
+    assert.equal(exitCode, 1, output);
+    assert.match(output, /first did not close/);
+    assert.doesNotMatch(output, /Closed/);
+    assert.ok(elapsed > 7900 && elapsed < 9000, `took ${Math.round(elapsed)} ms`);
+  });
+}
+
+await test("the process exits after the cleanup even if something was left open", async () => {
+  const { exitCode, output, elapsed } = await run("leftover", ["SIGTERM"]);
+  assert.equal(exitCode, 0);
+  assert.match(output, /Closed second/);
+  assert.ok(elapsed < 2000, `took ${Math.round(elapsed)} ms`);
 });
