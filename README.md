@@ -88,14 +88,19 @@ PostgreSQL uses the `POSTGRES_*` values only when its volume is first created. C
 
 On `SIGTERM` or `SIGINT`, the gateway and the worker stop accepting requests, finish the current ones, and then close Redis and PostgreSQL. After 8 seconds the process exits anyway, with exit code 1.
 
+After a database restart both clients reconnect by themselves. Queries and commands that run during the outage fail and are not repeated.
+
 | Limit                                                | Value | What happens                                        |
 | ---------------------------------------------------- | ----- | --------------------------------------------------- |
+| Finish HTTP requests during shutdown                 | 5 s   | Open client connections are cut off                 |
 | Open a PostgreSQL connection, or wait for a free one | 5 s   | The query fails                                     |
 | Run a PostgreSQL query                               | 30 s  | PostgreSQL cancels it                               |
 | Wait for PostgreSQL to answer                        | 35 s  | The query fails and its connection is dropped       |
 | Connect to Redis                                     | 10 s  | `connectRedis()` fails, and the client keeps trying |
 | Run a Redis command, including time in the queue     | 5 s   | The command fails                                   |
 | Close Redis                                          | 2 s   | The connection is dropped                           |
+
+A Redis command that times out may still have run, for example an `INCR`. Repeat one only if running it twice is safe.
 
 `pnpm test` checks this behaviour. It needs PostgreSQL and Redis running (`pnpm infra:up`).
 
