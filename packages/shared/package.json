@@ -1,0 +1,7 @@
+{
+  "name": "@sentinel/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Types and contracts used by more than one application, added in a later step",
+  "type": "module"
+}

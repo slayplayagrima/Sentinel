@@ -1,0 +1,19 @@
+packages:
+  - apps/*
+  - packages/*
+
+# One place for the versions that several workspaces share. A workspace opts in
+# by writing "catalog:" as the version in its own package.json.
+catalog:
+  "@types/node": ^22.13.0
+  # Three plugins inside eslint-config-next do not support ESLint 10 yet.
+  eslint: ^9.39.5
+  prettier: ^3.10.3
+  tsx: ^4.23.16
+  # typescript-eslint and eslint-config-next do not support TypeScript 7 yet.
+  typescript: ~6.0.3
+
+# pnpm blocks dependency install scripts unless they are listed here. esbuild
+# (used by tsx) works without its script, so it stays blocked.
+allowBuilds:
+  esbuild: false
