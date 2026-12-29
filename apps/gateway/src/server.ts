@@ -1,6 +1,6 @@
 import { prisma } from "@sentinel/database";
 import { closeRedis } from "@sentinel/shared/redis";
-import { handleShutdown } from "@sentinel/shared/shutdown";
+import { closeHttpServer, handleShutdown } from "@sentinel/shared/shutdown";
 import { buildApp } from "./app.js";
 import { env } from "./env.js";
 
@@ -10,7 +10,7 @@ const shutdown = handleShutdown(
   [
     // First, because requests in progress may still need the connections below.
     // close() refuses new requests and waits for the current ones.
-    { name: "HTTP server", close: () => app.close() },
+    { name: "HTTP server", close: () => closeHttpServer(app.server, () => app.close()) },
     { name: "Redis", close: closeRedis },
     { name: "PostgreSQL", close: () => prisma.$disconnect() },
   ],
