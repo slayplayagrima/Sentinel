@@ -31,6 +31,7 @@
     "db:migrate": "pnpm --filter @sentinel/database run db:migrate",
     "db:deploy": "pnpm --filter @sentinel/database run db:deploy",
     "db:check": "pnpm --filter @sentinel/database run db:check",
+    "api-key": "pnpm build:packages && pnpm --filter @sentinel/gateway run api-key",
     "redis:check": "pnpm --filter @sentinel/shared run redis:check"
   },
   "devDependencies": {

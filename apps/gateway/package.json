@@ -10,7 +10,8 @@
     "start": "node --enable-source-maps --env-file-if-exists=../../.env --env-file-if-exists=.env dist/server.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "node --import tsx --env-file-if-exists=../../.env --test \"test/*.test.ts\""
+    "test": "node --import tsx --env-file-if-exists=../../.env --test \"test/*.test.ts\"",
+    "api-key": "tsx --env-file-if-exists=../../.env scripts/api-key.ts"
   },
   "dependencies": {
     "@sentinel/database": "workspace:*",
