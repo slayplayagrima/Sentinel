@@ -4,7 +4,7 @@ import { closeHttpServer, handleShutdown } from "@sentinel/shared/shutdown";
 import { buildApp } from "./app.js";
 import { env } from "./env.js";
 
-const app = buildApp(env.logLevel);
+const app = buildApp({ db: prisma, logLevel: env.logLevel });
 
 const shutdown = handleShutdown(
   [
