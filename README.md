@@ -81,10 +81,14 @@ PostgreSQL uses the `POSTGRES_*` values only when its volume is first created. C
 | `pnpm db:deploy`                  | Apply existing migrations without creating new ones         |
 | `pnpm db:check`                   | Check the PostgreSQL connection                             |
 | `pnpm redis:check`                | Check the Redis connection                                  |
+| `pnpm api-key create`             | Create an API key for a workspace                           |
+| `pnpm api-key revoke`             | Revoke an API key                                           |
 
 `docker compose down --volumes` also deletes all local data.
 
 [packages/database/README.md](packages/database/README.md) describes the tables, workspace isolation and what happens when something is deleted.
+
+[apps/gateway/README.md](apps/gateway/README.md) describes API keys, authentication and the gateway's endpoints.
 
 ## Shutdown and timeouts
 
