@@ -2,7 +2,7 @@
 
 AI Agent Governance & Observability Platform.
 
-The repository currently contains the project structure, a local PostgreSQL and Redis setup, and shared clients for both. There is no authentication, queue or product feature yet.
+The gateway authenticates agents by API key and forwards their chat requests to OpenAI. The web application and the worker have no product features yet.
 
 ## Structure
 
@@ -36,7 +36,7 @@ pnpm install
 cp .env.example .env
 ```
 
-Replace every `change-me` in `.env`. Then start PostgreSQL and Redis, create the tables and run the applications:
+Replace every `change-me` in `.env`. For `CREDENTIAL_ENCRYPTION_KEYS`, use the output of `openssl rand -base64 32`. Then start PostgreSQL and Redis, create the tables and run the applications:
 
 ```sh
 pnpm infra:up
@@ -48,17 +48,18 @@ pnpm dev
 
 Git ignores `.env` files. Never put a real secret in a `.env.example` file.
 
-| File                           | Variables                                                             | Read by                      |
-| ------------------------------ | --------------------------------------------------------------------- | ---------------------------- |
-| `.env`                         | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `REDIS_PASSWORD` | Docker Compose               |
-| `.env`                         | `DATABASE_URL`                                                        | Database package, Prisma CLI |
-| `.env`                         | `REDIS_URL`                                                           | Redis client                 |
-| `apps/gateway/.env` (optional) | `HOST`, `PORT`, `LOG_LEVEL`                                           | Gateway                      |
-| `apps/worker/.env` (optional)  | `HOST`, `PORT`                                                        | Worker                       |
+| File                           | Variables                                                                    | Read by                      |
+| ------------------------------ | ---------------------------------------------------------------------------- | ---------------------------- |
+| `.env`                         | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `REDIS_PASSWORD`        | Docker Compose               |
+| `.env`                         | `DATABASE_URL`                                                               | Database package, Prisma CLI |
+| `.env`                         | `REDIS_URL`                                                                  | Redis client                 |
+| `.env`                         | `CREDENTIAL_ENCRYPTION_KEYS`                                                 | Gateway                      |
+| `apps/gateway/.env` (optional) | `HOST`, `PORT`, `LOG_LEVEL`, `PROVIDER_TIMEOUT_MS`, `STREAM_IDLE_TIMEOUT_MS` | Gateway                      |
+| `apps/worker/.env` (optional)  | `HOST`, `PORT`                                                               | Worker                       |
 
 The web application does not load the root `.env`. Next.js sends any variable that starts with `NEXT_PUBLIC_` to the browser, so never give a credential that prefix.
 
-The gateway and the worker stop at startup if `DATABASE_URL` or `REDIS_URL` is missing. They start even when the databases themselves are down, because nothing connects until the first use.
+The gateway and the worker stop at startup if `DATABASE_URL` or `REDIS_URL` is missing. The gateway also stops if `CREDENTIAL_ENCRYPTION_KEYS` is missing or invalid. They start even when the databases themselves are down, because nothing connects until the first use.
 
 Two optional settings can go in `.env`:
 
@@ -83,12 +84,14 @@ PostgreSQL uses the `POSTGRES_*` values only when its volume is first created. C
 | `pnpm redis:check`                | Check the Redis connection                                  |
 | `pnpm api-key create`             | Create an API key for a workspace                           |
 | `pnpm api-key revoke`             | Revoke an API key                                           |
+| `pnpm provider set`               | Save the OpenAI API key of a workspace, encrypted           |
+| `pnpm provider remove`            | Remove it                                                   |
 
 `docker compose down --volumes` also deletes all local data.
 
 [packages/database/README.md](packages/database/README.md) describes the tables, workspace isolation and what happens when something is deleted.
 
-[apps/gateway/README.md](apps/gateway/README.md) describes API keys, authentication and the gateway's endpoints.
+[apps/gateway/README.md](apps/gateway/README.md) describes API keys, chat completions, provider credentials and their encryption.
 
 ## Shutdown and timeouts
 
@@ -98,7 +101,7 @@ After a database restart both clients reconnect by themselves. Queries and comma
 
 | Limit                                                | Value | What happens                                        |
 | ---------------------------------------------------- | ----- | --------------------------------------------------- |
-| Finish HTTP requests during shutdown                 | 5 s   | Open client connections are cut off                 |
+| Finish HTTP requests and streams during shutdown     | 5 s   | Open client connections are cut off                 |
 | Open a PostgreSQL connection, or wait for a free one | 5 s   | The query fails                                     |
 | Run a PostgreSQL query                               | 30 s  | PostgreSQL cancels it                               |
 | Wait for PostgreSQL to answer                        | 35 s  | The query fails and its connection is dropped       |

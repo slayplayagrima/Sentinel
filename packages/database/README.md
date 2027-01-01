@@ -41,7 +41,7 @@ Two rules are left to the application: the person who decides an approval reques
 
 ## Sensitive data
 
-- `ApiKey` holds only a prefix and a 32-byte hash. `ProviderConfig` holds only an encrypted credential. The gateway creates API keys (see [its README](../../apps/gateway/README.md)). Nothing writes provider configs yet.
+- `ApiKey` holds only a prefix and a 32-byte hash. `ProviderConfig` holds only an encrypted credential. The gateway creates both (see [its README](../../apps/gateway/README.md)) and uses only the provider config with the name `default`.
 - Do not put prompts, responses or credentials in `metadata`, `payload` or error messages. The database cannot check this.
 
 ## Changing the schema
