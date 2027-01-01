@@ -50,7 +50,8 @@ await test("an invalid URL gets one answer that repeats nothing", async () => {
       const { status, headers, body } = await send(url, { withKey });
       assert.equal(status, 400, url);
       assert.deepEqual(JSON.parse(body), invalidUrl, url);
-      answers.add(headers.replace(/^Date: .*$/im, "") + body);
+      assert.match(headers, /^x-request-id: \S+/im);
+      answers.add(headers.replace(/^(Date|x-request-id): .*$/gim, "") + body);
     }
   }
   // Identical headers too. A difference would show which paths belong to a route.

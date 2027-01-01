@@ -1,5 +1,6 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { errorBody, HttpError } from "./errors.js";
+import { REQUEST_ID_HEADER } from "./request-id.js";
 
 const MESSAGE = "Invalid URL";
 
@@ -12,10 +13,11 @@ export const MAX_SEGMENT_LENGTH = 100;
  */
 export function answerInvalidUrl(
   _error: FastifyError,
-  _request: FastifyRequest,
+  request: FastifyRequest,
   reply: FastifyReply,
 ): void {
-  void reply.code(400).send(errorBody(400, MESSAGE));
+  // The hook that adds the ID to every other response does not run here.
+  void reply.header(REQUEST_ID_HEADER, request.id).code(400).send(errorBody(400, MESSAGE));
 }
 
 /**

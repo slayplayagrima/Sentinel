@@ -1,16 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import net from "node:net";
 import { test } from "node:test";
-
-async function freePort(): Promise<number> {
-  const server = net.createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address() as net.AddressInfo;
-  server.close();
-  return port;
-}
+import { freePort } from "./helpers/free-port.js";
+import { newEncryptionKey } from "./helpers/encryption-key.js";
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   await test(`the gateway closes its open connections and exits after ${signal}`, async () => {
@@ -18,7 +11,9 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
     const child = spawn(
       process.execPath,
       ["--import", "tsx", "--import", "./test/open-connections.ts", "src/server.ts"],
-      { env: { ...process.env, PORT: String(port) } },
+      {
+        env: { ...process.env, PORT: String(port), CREDENTIAL_ENCRYPTION_KEYS: newEncryptionKey() },
+      },
     );
     let output = "";
     child.stdout.on("data", (chunk) => (output += String(chunk)));
